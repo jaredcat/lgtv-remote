@@ -18,20 +18,26 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { FaTv } from "react-icons/fa";
 
-type Settings = {
+interface Settings {
   tv_name: string;
   tv_ip: string;
   use_ssl: boolean;
-  client_key: string | null;
-  mac: string | null;
+  client_key?: string;
+  mac?: string;
   connected: boolean;
-};
+}
 
-type Result = Settings & {
+interface Result {
   success: boolean;
   message?: string;
   error?: string;
-};
+  tv_name?: string;
+  tv_ip?: string;
+  use_ssl?: boolean;
+  client_key?: string | null;
+  mac?: string | null;
+  connected?: boolean;
+}
 
 const getSettings = callable<[], Settings>("get_settings");
 const setTvIpSetting = callable<[string], Result>("set_tv_ip");
@@ -77,13 +83,13 @@ function TextPromptModal({
   label,
   initial,
   closeModal,
-  onSave,
+  didSave,
 }: Readonly<{
   title: string;
   label: string;
   initial: string;
   closeModal: () => void;
-  onSave: (value: string) => Promise<boolean>;
+  didSave: (value: string) => Promise<boolean>;
 }>) {
   const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -97,8 +103,8 @@ function TextPromptModal({
     if (saving) return;
     setSaving(true);
     try {
-      const ok = await onSave(trimmed);
-      if (ok) closeModal();
+      const isOk = await didSave(trimmed);
+      if (isOk) closeModal();
     } finally {
       setSaving(false);
     }
@@ -116,7 +122,9 @@ function TextPromptModal({
         <Field label={label}>
           <TextField
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(event) => {
+              setValue(event.target.value);
+            }}
             style={textFieldStyle}
           />
         </Field>
@@ -140,15 +148,17 @@ function openTextPrompt(
   title: string,
   label: string,
   initial: string,
-  onSave: (value: string) => Promise<boolean>,
+  didSave: (value: string) => Promise<boolean>,
 ) {
   const handle = showModal(
     <TextPromptModal
       title={title}
       label={label}
       initial={initial}
-      onSave={onSave}
-      closeModal={() => handle.Close()}
+      didSave={didSave}
+      closeModal={() => {
+        handle.Close();
+      }}
     />,
     globalThis,
     { strTitle: title, bHideMainWindowForPopouts: false },
@@ -156,11 +166,11 @@ function openTextPrompt(
 }
 
 function toastResult(result: Result, okTitle: string) {
-  if (result.success) {
-    toaster.toast({ title: okTitle, body: result.message ?? "" });
-  } else {
-    toaster.toast({ title: "Error", body: result.error ?? "Unknown error" });
-  }
+  toaster.toast(
+    result.success
+      ? { title: okTitle, body: result.message ?? "" }
+      : { title: "Error", body: result.error ?? "Unknown error" },
+  );
 }
 
 function applySettings(result: Result, apply: (values: Settings) => void) {
@@ -168,8 +178,8 @@ function applySettings(result: Result, apply: (values: Settings) => void) {
     tv_name: result.tv_name ?? "TV",
     tv_ip: result.tv_ip ?? "",
     use_ssl: result.use_ssl ?? true,
-    client_key: result.client_key ?? null,
-    mac: result.mac ?? null,
+    client_key: result.client_key ?? undefined,
+    mac: result.mac ?? undefined,
     connected: result.connected ?? false,
   });
 }
@@ -184,8 +194,10 @@ function handleSettingsLoadError(error: unknown) {
 
 function updateConnectionState(
   isConnected: boolean,
-  setConnected: (value: boolean | ((wasConnected: boolean) => boolean)) => void,
-  setSetupOpen: (value: boolean) => void,
+  setConnected: (
+    isConnectedNext: boolean | ((wasConnected: boolean) => boolean),
+  ) => void,
+  setSetupOpen: (isOpen: boolean) => void,
 ) {
   setConnected((wasConnected) => {
     if (isConnected && !wasConnected) {
@@ -196,8 +208,10 @@ function updateConnectionState(
 }
 
 async function pollConnectionStatus(
-  setConnected: (value: boolean | ((wasConnected: boolean) => boolean)) => void,
-  setSetupOpen: (value: boolean) => void,
+  setConnected: (
+    isConnectedNext: boolean | ((wasConnected: boolean) => boolean),
+  ) => void,
+  setSetupOpen: (isOpen: boolean) => void,
 ) {
   try {
     const status = await getStatus();
@@ -208,7 +222,7 @@ async function pollConnectionStatus(
 }
 
 function createAsyncHandler(
-  runVoid: (fn: () => Promise<Result>) => Promise<void>,
+  runVoid: (function_: () => Promise<Result>) => Promise<void>,
   action: () => Promise<Result>,
 ) {
   return () => void runVoid(action);
@@ -218,15 +232,15 @@ function Content() {
   const [tvName, setTvName] = useState("TV");
   const [tvIp, setTvIp] = useState("");
   const [useSsl, setUseSsl] = useState(true);
-  const [clientKey, setClientKey] = useState<string | null>(null);
+  const [clientKey, setClientKey] = useState<string | undefined>();
   const [connected, setConnected] = useState(false);
-  const [mac, setMac] = useState<string | null>(null);
+  const [mac, setMac] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [setupOpen, setSetupOpen] = useState(true);
 
   const hasIp = Boolean(tvIp.trim());
-  const paired = Boolean(clientKey);
-  const configured = hasIp && paired;
+  const isPaired = Boolean(clientKey);
+  const isConfigured = hasIp && isPaired;
 
   const applyLoadedSettings = useCallback((s: Settings) => {
     setTvName(s.tv_name);
@@ -252,10 +266,12 @@ function Content() {
     const id = setInterval(() => {
       void pollConnectionStatus(setConnected, setSetupOpen);
     }, 3000);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+    };
   }, [refresh]);
 
-  const applySaveResult = (result: Result, okTitle: string) => {
+  const didApplySave = (result: Result, okTitle: string) => {
     if (result.success) {
       applySettings(result, applyLoadedSettings);
       toastResult(result, okTitle);
@@ -265,7 +281,7 @@ function Content() {
     return false;
   };
 
-  const persistSetting = async (
+  const didPersistSetting = async (
     save: () => Promise<Result>,
     okTitle: string,
   ): Promise<boolean> => {
@@ -273,7 +289,7 @@ function Content() {
     setBusy(true);
     try {
       const result = await save();
-      return applySaveResult(result, okTitle);
+      return didApplySave(result, okTitle);
     } catch (error) {
       console.error(error);
       toaster.toast({
@@ -288,23 +304,26 @@ function Content() {
 
   const editTvName = () => {
     openTextPrompt("TV name", "Name shown in the plugin", tvName, (name) =>
-      persistSetting(() => setTvNameSetting(name.trim() || "TV"), "Name saved"),
+      didPersistSetting(
+        () => setTvNameSetting(name.trim() || "TV"),
+        "Name saved",
+      ),
     );
   };
 
   const editTvIp = () => {
     openTextPrompt("TV IP address", "IP address of your LG TV", tvIp, (ip) =>
-      persistSetting(() => setTvIpSetting(ip), "IP saved"),
+      didPersistSetting(() => setTvIpSetting(ip), "IP saved"),
     );
   };
 
-  const onSslChange = async (checked: boolean) => {
-    setUseSsl(checked);
+  const onSslChange = async (isChecked: boolean) => {
+    setUseSsl(isChecked);
     if (!hasIp || busy) return;
     setBusy(true);
     try {
-      const result = await setUseSslSetting(checked);
-      applySaveResult(result, "SSL setting saved");
+      const result = await setUseSslSetting(isChecked);
+      didApplySave(result, "SSL setting saved");
     } catch (error) {
       console.error(error);
       toaster.toast({
@@ -317,11 +336,11 @@ function Content() {
     }
   };
 
-  const run = async (fn: () => Promise<Result>, okTitle: string) => {
+  const run = async (function_: () => Promise<Result>, okTitle: string) => {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await fn();
+      const result = await function_();
       toastResult(result, okTitle);
       if (result.success) {
         if (result.tv_ip === undefined) {
@@ -341,11 +360,11 @@ function Content() {
     }
   };
 
-  const runVoid = async (fn: () => Promise<Result>) => {
+  const runVoid = async (function_: () => Promise<Result>) => {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await fn();
+      const result = await function_();
       if (!result.success) {
         toaster.toast({ title: "Error", body: result.error ?? "Failed" });
       }
@@ -364,7 +383,7 @@ function Content() {
   if (connected) {
     const ipSuffix = tvIp ? ` (${tvIp})` : "";
     statusLine = `Connected to ${tvName}${ipSuffix}`;
-  } else if (configured) {
+  } else if (isConfigured) {
     statusLine = `Disconnected · ${tvName}`;
   } else if (hasIp) {
     statusLine = "IP saved · tap Authenticate next";
@@ -372,26 +391,36 @@ function Content() {
     statusLine = "Set your TV IP to get started";
   }
 
-  const showSetupPanel = setupOpen || !connected;
+  const isShowSetupPanel = setupOpen || !connected;
 
   return (
     <>
-      {!showSetupPanel && (
+      {!isShowSetupPanel && (
         <PanelSection title={statusLine}>
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={() => setSetupOpen(true)}>
+            <ButtonItem
+              layout="below"
+              onClick={() => {
+                setSetupOpen(true);
+              }}
+            >
               Setup & settings
             </ButtonItem>
           </PanelSectionRow>
         </PanelSection>
       )}
 
-      {showSetupPanel && (
+      {isShowSetupPanel && (
         <>
           <PanelSection title={connected ? "Settings" : "Setup"}>
             {connected && (
               <PanelSectionRow>
-                <ButtonItem layout="below" onClick={() => setSetupOpen(false)}>
+                <ButtonItem
+                  layout="below"
+                  onClick={() => {
+                    setSetupOpen(false);
+                  }}
+                >
                   Hide setup
                 </ButtonItem>
               </PanelSectionRow>
@@ -413,15 +442,17 @@ function Content() {
               <RemoteRow
                 label="Authenticate (pair with TV)"
                 disabled={busy || !hasIp}
-                onClick={() =>
-                  run(authenticate, "Authenticate — accept prompt on TV")
-                }
+                onClick={() => {
+                  void run(authenticate, "Authenticate — accept prompt on TV");
+                }}
               />
-              {paired && (
+              {isPaired && (
                 <RemoteRow
                   label="Connect"
-                  disabled={busy || !configured}
-                  onClick={() => run(connect, "Connected")}
+                  disabled={busy || !isConfigured}
+                  onClick={() => {
+                    void run(connect, "Connected");
+                  }}
                 />
               )}
               <PanelSectionRow>
@@ -429,7 +460,7 @@ function Content() {
                   {statusLine}
                   {mac ? ` · MAC: ${mac}` : ""}
                   {!hasIp && " · Set TV IP first"}
-                  {hasIp && !paired && " · Pair before connecting"}
+                  {hasIp && !isPaired && " · Pair before connecting"}
                 </div>
               </PanelSectionRow>
             </PanelSection>
@@ -447,7 +478,9 @@ function Content() {
                 <ButtonItem
                   layout="below"
                   disabled={busy}
-                  onClick={() => run(disconnect, "Disconnected")}
+                  onClick={() => {
+                    void run(disconnect, "Disconnected");
+                  }}
                 >
                   Disconnect
                 </ButtonItem>
@@ -554,23 +587,29 @@ function Content() {
             <RemoteRow
               label="Power on"
               disabled={busy}
-              onClick={() => run(powerOn, "Wake sent")}
+              onClick={() => {
+                void run(powerOn, "Wake sent");
+              }}
             />
             <RemoteRow
               label="Power off"
               disabled={busy}
-              onClick={() => run(powerOff, "Power off sent")}
+              onClick={() => {
+                void run(powerOff, "Power off sent");
+              }}
             />
           </PanelSection>
         </>
       )}
 
-      {!connected && configured && (
+      {!connected && isConfigured && (
         <PanelSection title="Power">
           <RemoteRow
             label="Power on (Wake-on-LAN)"
             disabled={busy}
-            onClick={() => run(powerOn, "Wake sent")}
+            onClick={() => {
+              void run(powerOn, "Wake sent");
+            }}
           />
         </PanelSection>
       )}
