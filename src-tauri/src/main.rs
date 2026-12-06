@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, WebviewWindow,
     image::Image,
     menu::{MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -908,11 +908,36 @@ fn register_all_global_shortcuts(app: &AppHandle) -> Result<(), String> {
 
 // ============ Window Positioning ============
 
+/// Resolve the monitor under a tray click. Prefer physical bounds over
+/// `monitor_from_point` — on macOS that API expects logical Quartz points while
+/// tray-icon coordinates are physical pixels (wrong on Retina / mixed scales).
+fn monitor_for_tray_point(window: &WebviewWindow, x: f64, y: f64) -> Option<Monitor> {
+    let px = x as i32;
+    let py = y as i32;
+
+    if let Ok(monitors) = window.available_monitors() {
+        for monitor in monitors {
+            let pos = monitor.position();
+            let size = monitor.size();
+            let right = pos.x + size.width as i32;
+            let bottom = pos.y + size.height as i32;
+            if px >= pos.x && px < right && py >= pos.y && py < bottom {
+                return Some(monitor);
+            }
+        }
+    }
+
+    window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+}
+
 fn position_window_near_tray(window: &WebviewWindow, x: f64, y: f64) {
     let window_size = window.outer_size().unwrap_or_default();
 
-    // Get monitor info
-    if let Some(monitor) = window.current_monitor().ok().flatten() {
+    if let Some(monitor) = monitor_for_tray_point(window, x, y) {
         let monitor_pos = monitor.position();
         let monitor_size = monitor.size();
 

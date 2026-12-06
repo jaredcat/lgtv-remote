@@ -1,14 +1,14 @@
 {
   "name": "lgtv-remote",
   "private": true,
-  "packageManager": "pnpm@12.18.0",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "lint": "pnpm lint:js && pnpm lint:decky && pnpm lint:py && pnpm lint:rust",
     "lint:fix": "pnpm lint:js:fix && pnpm lint:decky && pnpm lint:py:fix && pnpm format:rust",
-    "lint:js": "biome check .",
+    "lint:js": "eslint . && prettier --check \"src/**/*.js\" \"decky/src/**/*.{ts,tsx}\" \"decky/rollup.config.js\" \"eslint.config.mjs\"",
     "lint:decky": "pnpm --dir decky run lint",
-    "lint:js:fix": "biome check --write .",
-    "format:js": "biome format --write .",
+    "lint:js:fix": "eslint . --fix && pnpm format:js",
+    "format:js": "prettier --write \"src/**/*.js\" \"decky/src/**/*.{ts,tsx}\" \"decky/rollup.config.js\" \"eslint.config.mjs\"",
     "lint:py": "uv run ruff check . && uv run ruff format --check . && uv run basedpyright",
     "lint:py:fix": "uv run ruff check --fix . && uv run ruff format .",
     "format:py": "uv run ruff format .",
@@ -17,6 +17,11 @@
     "build:macos": "bash scripts/macos-build.sh"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.7"
+    "eslint": "^10.16.0",
+    "eslint-config-narwhal": "^2.1.20",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
   }
 }
